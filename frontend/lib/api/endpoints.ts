@@ -104,6 +104,7 @@ export const ENDPOINTS = {
     ADD: "/user-details/save-user-details",
     UPDATE: "/user-details/edit-user-details",
     GET_BY_ID: (id: string | number) => `/user-details/get-user-details/${id}`,
+    EXPORT_EXCEL: "/user-details/export-excel",
   },
 
   INTERVIEW_ATTEMPTS: {
@@ -148,5 +149,15 @@ export const ENDPOINTS = {
     ADMIN_LIST: "/evaluations/list-admin-evaluations",
     UNASSIGN: (evaluationId: string | number) =>
       `/evaluations/remove-lead-assignment/${evaluationId}`,
+  },
+
+  SYNC: {
+    START_BATCH: "/api/v1/sync/start-batch",
+    START_ALL_PENDING: "/api/v1/sync/start-all-pending",
+    MANUAL_STATUS: "/api/v1/sync/manual-status",
+    JOB_STATUS: (jobId: string) => `/api/v1/sync/job-status/${jobId}`,
+    ACTIVE_JOB: "/api/v1/sync/active-job",
+    UNSYNCED_COUNT: "/api/v1/sync/unsynced-count",
+    USER_LOGS: (userId: string | number) => `/api/v1/sync/logs/${userId}`,
   },
 } as const;

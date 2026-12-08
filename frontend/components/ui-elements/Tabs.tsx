@@ -8,6 +8,7 @@ export interface TabItem {
   label: string;
   value: string;
   icon?: React.ReactNode;
+  count?: number;
 }
 
 import { useRipple, RippleContainer } from "./Ripple";
@@ -142,6 +143,18 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
                   </span>
                 )}
                 <span>{tab.label}</span>
+                {tab.count !== undefined && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums",
+                      isActive
+                        ? "bg-brand-primary/15 text-brand-primary"
+                        : "bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300",
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                )}
                 {isActive && variant === "pills" && (
                   <motion.div
                     layoutId="active-glow"

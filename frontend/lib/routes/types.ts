@@ -13,4 +13,5 @@ export interface NavSection {
   type: NavSectionType;
   href?: string;
   items: NavItem[];
+  disabled?: boolean;
 }

@@ -18,11 +18,14 @@ import {
   FileText,
   Plus,
   PhoneCall,
+  FileSpreadsheet,
 } from "lucide-react";
 import { MainCard } from "@components/ui-cards/MainCard";
 import Link from "next/link";
 import { Button } from "@components/ui-elements/Button";
 import { getUsersByRole, toggleUserStatus } from "@lib/api/auth";
+import { downloadUserDetailsExcel } from "@lib/api/user-details";
+import { toast } from "@lib/toast";
 import { UserListResponse, UserDetails } from "@types";
 import { Badge } from "@components/ui-elements/Badge";
 import { Switch } from "@components/ui-elements/Switch";
@@ -127,6 +130,10 @@ export function UserListing({ initialData }: UserListingProps) {
   });
 
   const [togglingId, setTogglingId] = useState<number | null>(null);
+  const [downloadingUserId, setDownloadingUserId] = useState<number | null>(
+    null,
+  );
+  const [isExportingAll, setIsExportingAll] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserListResponse | null>(null);
@@ -197,6 +204,63 @@ export function UserListing({ initialData }: UserListingProps) {
     setIsEditModalOpen(true);
   };
 
+  const handleDownloadSingleExcel = async (user: UserListResponse) => {
+    setDownloadingUserId(user.id);
+    try {
+      const safeName = (user.username || "candidate")
+        .trim()
+        .replace(/\s+/g, "_");
+      const fallbackFilename = user.mobile
+        ? `${safeName}_${user.mobile}_user_details.xlsx`
+        : `${safeName}_user_details.xlsx`;
+      await downloadUserDetailsExcel({
+        user_id: user.id,
+        fallbackFilename,
+      });
+      toast.success(`Downloaded Excel details for ${user.username}`);
+    } catch {
+      toast.error("Failed to download user details Excel.");
+    } finally {
+      setDownloadingUserId(null);
+    }
+  };
+
+  const handleExportAllExcel = async () => {
+    setIsExportingAll(true);
+    try {
+      let dateFrom = filters.date?.range?.from;
+      let dateTo = filters.date?.range?.to;
+      if (!dateFrom && !dateTo) {
+        if (filters.date?.label === "Today") {
+          dateFrom = getTodayISODate();
+          dateTo = getTodayISODate();
+        } else if (filters.date?.label === "Yesterday") {
+          dateFrom = getYesterdayISODate();
+          dateTo = getYesterdayISODate();
+        }
+      }
+      await downloadUserDetailsExcel({
+        search: filters.search || undefined,
+        department_id:
+          filters.department_id === "all"
+            ? undefined
+            : Number(filters.department_id),
+        test_level_id:
+          filters.test_level_id === "all"
+            ? undefined
+            : Number(filters.test_level_id),
+        status: filters.status !== "all" ? filters.status : undefined,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
+      });
+      toast.success("Users & User Details Excel exported successfully.");
+    } catch {
+      toast.error("Failed to export users Excel.");
+    } finally {
+      setIsExportingAll(false);
+    }
+  };
+
   // Fetch departments and levels
   const { data: allDepartments = [] } = useDepartments({ is_active: true });
   const classificationQuery = useClassifications({
@@ -223,6 +287,18 @@ export function UserListing({ initialData }: UserListingProps) {
               isFilterOpen={isFilterOpen}
               activeFiltersCount={activeFiltersCount}
             />
+            <Tooltip content="Download All User Details (Excel)" side="top">
+              <Button
+                variant="outline"
+                color="success"
+                size="sm"
+                startIcon={<FileSpreadsheet size={15} />}
+                isLoading={isExportingAll}
+                onClick={handleExportAllExcel}
+              >
+                Export Excel
+              </Button>
+            </Tooltip>
             <Tooltip content="Add Candidate" side="top">
               <Button
                 variant="action"
@@ -532,6 +608,17 @@ export function UserListing({ initialData }: UserListingProps) {
                                 <FileText size={16} />
                               </TableIconButton>
                             </Link>
+
+                            <TableIconButton
+                              iconColor="green"
+                              btnSize="sm"
+                              animate="scale"
+                              title="Download User Details (Excel)"
+                              isLoading={downloadingUserId === row.id}
+                              onClick={() => handleDownloadSingleExcel(row)}
+                            >
+                              <FileSpreadsheet size={16} />
+                            </TableIconButton>
                           </div>
                         </TableCell>
                       </TableRow>
