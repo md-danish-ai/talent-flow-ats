@@ -104,6 +104,7 @@ export const ENDPOINTS = {
     ADD: "/user-details/save-user-details",
     UPDATE: "/user-details/edit-user-details",
     GET_BY_ID: (id: string | number) => `/user-details/get-user-details/${id}`,
+    EXPORT_EXCEL: "/user-details/export-excel",
   },
 
   INTERVIEW_ATTEMPTS: {

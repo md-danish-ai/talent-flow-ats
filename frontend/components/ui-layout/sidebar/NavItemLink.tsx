@@ -35,7 +35,7 @@ export const NavItemLink: React.FC<NavItemLinkProps> = ({
     return (
       <div
         aria-disabled="true"
-        title="Locked — ArcCRM Sync is currently disabled"
+        title="Locked - ArcCRM Sync is currently disabled"
         className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium border border-dashed border-amber-400/70 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-950/20 text-slate-600 dark:text-slate-300 cursor-not-allowed select-none"
       >
         <Typography
@@ -48,7 +48,7 @@ export const NavItemLink: React.FC<NavItemLinkProps> = ({
           {section.title}
         </Typography>
         <div className="ml-auto shrink-0 flex items-center">
-          <Tooltip content="Locked — Currently disabled" side="right">
+          <Tooltip content="Locked - Currently disabled" side="right">
             <span className="inline-flex items-center justify-center px-1.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400">
               <Lock className="w-3.5 h-3.5" />
             </span>
