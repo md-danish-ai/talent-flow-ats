@@ -95,9 +95,7 @@ export function ManualSyncConfirmModal({
           <span className="font-bold text-slate-800 dark:text-slate-100">
             {subjectLabel}
           </span>{" "}
-          {isMarkingSynced
-            ? "as Completed Sync manually."
-            : "to Pending Sync."}
+          {isMarkingSynced ? "as Completed Sync manually." : "to Pending Sync."}
         </p>
 
         <div className="w-full text-left bg-slate-50 dark:bg-slate-900/60 rounded-xl p-3.5 border border-border mb-5 flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300">

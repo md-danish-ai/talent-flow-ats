@@ -76,6 +76,7 @@ export const ADMIN_ROUTES: NavSection[] = [
     type: "item",
     href: "/admin/management/sync",
     items: [],
+    disabled: true,
   },
   {
     title: "Notifications",
