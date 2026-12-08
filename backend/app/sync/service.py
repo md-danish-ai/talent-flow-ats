@@ -20,6 +20,9 @@ from typing import Optional
 
 import httpx
 
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
 from app.core.config import settings
 from app.database.db import SessionLocal
 from app.sync.models import SyncJob, UserSyncLog
@@ -383,3 +386,120 @@ def get_unsynced_count() -> int:
         )
     finally:
         db.close()
+
+
+def get_sync_status_counts() -> dict:
+    """Returns candidate counts for All, Completed Sync, and Pending Sync tabs."""
+    db = SessionLocal()
+    try:
+        total_count = db.query(User).filter(User.role == "user").count()
+        synced_count = (
+            db.query(User)
+            .join(UserDetail, User.id == UserDetail.user_id)
+            .filter(User.role == "user", UserDetail.is_synced.is_(True))
+            .count()
+        )
+        pending_count = max(0, total_count - synced_count)
+        unsynced_count = (
+            db.query(UserDetail)
+            .join(User, User.id == UserDetail.user_id)
+            .filter(User.role == "user", UserDetail.is_synced.is_(False))
+            .count()
+        )
+        return {
+            "total_count": total_count,
+            "synced_count": synced_count,
+            "pending_count": pending_count,
+            "unsynced_count": unsynced_count,
+        }
+    finally:
+        db.close()
+
+
+def mark_users_sync_status(
+    db: Session,
+    user_ids: list[int],
+    is_synced: bool,
+    marked_by: Optional[int] = None,
+) -> dict:
+    """
+    Manually mark one or more candidates as synced (is_synced=True) or pending (is_synced=False).
+    Creates/updates user_details and records audit entries in user_sync_logs.
+    """
+    unique_ids = list(dict.fromkeys(user_ids))
+    if not unique_ids:
+        return {"updated_count": 0, "is_synced": is_synced, "unsynced_count": get_unsynced_count()}
+
+    valid_user_ids = [
+        row.id
+        for row in db.query(User.id).filter(User.id.in_(unique_ids)).all()
+    ]
+    if not valid_user_ids:
+        return {"updated_count": 0, "is_synced": is_synced, "unsynced_count": get_unsynced_count()}
+
+    now_utc = datetime.now(timezone.utc)
+
+    if is_synced:
+        # Upsert so even candidates without an existing user_details row can be marked synced
+        stmt = pg_insert(UserDetail).values(
+            [
+                {
+                    "user_id": uid,
+                    "is_synced": True,
+                    "synced_at": now_utc,
+                }
+                for uid in valid_user_ids
+            ]
+        )
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["user_id"],
+            set_={
+                "is_synced": True,
+                "synced_at": now_utc,
+            },
+        )
+        db.execute(stmt)
+    else:
+        db.query(UserDetail).filter(UserDetail.user_id.in_(valid_user_ids)).update(
+            {"is_synced": False, "synced_at": None},
+            synchronize_session=False,
+        )
+
+    audit_logs = [
+        UserSyncLog(
+            job_id=None,
+            user_id=uid,
+            external_id="MANUAL" if is_synced else None,
+            sync_status="SUCCESS" if is_synced else "PENDING",
+            verification_status=is_synced,
+            request_payload={
+                "action": "manual_mark",
+                "marked_by": marked_by,
+                "is_synced": is_synced,
+            },
+            response_payload={
+                "source": "manual_override",
+                "marked_by": marked_by,
+                "is_synced": is_synced,
+            },
+            error_message=None,
+        )
+        for uid in valid_user_ids
+    ]
+    db.add_all(audit_logs)
+    db.commit()
+
+    action_label = "SYNCED" if is_synced else "PENDING"
+    sync_logger.log_start(
+        f"Manual sync status update by Admin (ID: {marked_by}) -> {action_label} for {len(valid_user_ids)} candidate(s)"
+    )
+    sync_logger.log_database(
+        f"Updated {len(valid_user_ids)} candidate(s) to is_synced={is_synced} & recorded audit logs"
+    )
+    sync_logger.log_separator()
+
+    return {
+        "updated_count": len(valid_user_ids),
+        "is_synced": is_synced,
+        "unsynced_count": get_unsynced_count(),
+    }

@@ -62,12 +62,48 @@ export async function getActiveSyncJob(): Promise<SyncJobStatus | null> {
     .catch(() => null);
 }
 
-/** Get count of candidates pending sync (for "Sync All Pending (45)" button badge). */
-export async function getUnsyncedCount(): Promise<number> {
+export interface ManualSyncStatusResponse {
+  updated_count: number;
+  is_synced: boolean;
+  unsynced_count: number;
+}
+
+export interface SyncCounts {
+  total_count: number;
+  synced_count: number;
+  pending_count: number;
+  unsynced_count: number;
+}
+
+/** Get candidate counts across All, Completed Sync, and Pending Sync categories. */
+export async function getSyncCounts(): Promise<SyncCounts> {
   const res = await api
-    .get<{ unsynced_count: number }>(ENDPOINTS.SYNC.UNSYNCED_COUNT, {
+    .get<Partial<SyncCounts>>(ENDPOINTS.SYNC.UNSYNCED_COUNT, {
       silentError: true,
     })
     .catch(() => null);
-  return res?.unsynced_count ?? 0;
+  return {
+    total_count: res?.total_count ?? 0,
+    synced_count: res?.synced_count ?? 0,
+    pending_count: res?.pending_count ?? 0,
+    unsynced_count: res?.unsynced_count ?? 0,
+  };
+}
+
+/** Get count of candidates pending sync (for "Sync All Pending (45)" button badge). */
+export async function getUnsyncedCount(): Promise<number> {
+  const counts = await getSyncCounts();
+  return counts.unsynced_count;
+}
+
+/** Manually mark one or more candidates as Synced or Pending without calling ArcCRM API. */
+export async function markManualSyncStatus(
+  userIds: number[],
+  isSynced: boolean,
+): Promise<ManualSyncStatusResponse> {
+  return api.post<ManualSyncStatusResponse>(
+    ENDPOINTS.SYNC.MANUAL_STATUS,
+    { user_ids: userIds, is_synced: isSynced },
+    { silentSuccess: true },
+  );
 }

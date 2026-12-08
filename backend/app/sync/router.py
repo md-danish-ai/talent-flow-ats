@@ -1,11 +1,12 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from pydantic import BaseModel
 
 from app.sync.service import (
     create_sync_job,
     run_batch_sync,
     get_unsynced_user_ids,
-    get_unsynced_count,
+    get_sync_status_counts,
+    mark_users_sync_status,
 )
 from app.sync.models import SyncJob, UserSyncLog
 from app.database.db import get_db
@@ -23,6 +24,11 @@ router = APIRouter(prefix="/api/v1/sync", tags=["Sync"])
 
 class StartBatchSyncPayload(BaseModel):
     user_ids: list[int]
+
+
+class ManualSyncStatusPayload(BaseModel):
+    user_ids: list[int]
+    is_synced: bool = True
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -98,6 +104,47 @@ async def start_all_pending_sync(background_tasks: BackgroundTasks):
             "total_records": len(user_ids),
             "status": "IN_PROGRESS",
         },
+    )
+
+
+@router.post(
+    "/manual-status",
+    dependencies=[Depends(require_roles(["admin"]))],
+)
+def update_manual_sync_status(
+    payload: ManualSyncStatusPayload,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """
+    Manually mark one or more candidates as Synced (is_synced=True)
+    or Pending Sync (is_synced=False) without invoking the 3rd-party API.
+    """
+    if not payload.user_ids:
+        return api_response(
+            StatusCode.BAD_REQUEST,
+            "No user IDs provided. Please select at least one candidate.",
+        )
+
+    admin_id = getattr(request.state, "user_id", None)
+    result = mark_users_sync_status(
+        db=db,
+        user_ids=payload.user_ids,
+        is_synced=payload.is_synced,
+        marked_by=admin_id,
+    )
+
+    if result["updated_count"] == 0:
+        return api_response(
+            StatusCode.NOT_FOUND,
+            "No matching candidates found to update.",
+        )
+
+    status_text = "Completed Sync" if payload.is_synced else "Pending Sync"
+    return api_response(
+        StatusCode.OK,
+        f"Marked {result['updated_count']} candidate(s) as {status_text}.",
+        data=result,
     )
 
 
@@ -195,12 +242,12 @@ def get_active_job(db: Session = Depends(get_db)):
     dependencies=[Depends(require_roles(["admin"]))],
 )
 def unsynced_count():
-    """Returns count of candidates with is_synced=False."""
-    count = get_unsynced_count()
+    """Returns candidate counts across All, Completed Sync, and Pending Sync."""
+    counts = get_sync_status_counts()
     return api_response(
         StatusCode.OK,
         ResponseMessage.FETCHED("Unsynced Count"),
-        data={"unsynced_count": count},
+        data=counts,
     )
 
 

@@ -15,6 +15,9 @@ import {
   CheckCheck,
   CheckCircle2,
   AlertCircle,
+  Users,
+  Clock,
+  RotateCcw,
 } from "lucide-react";
 import { MainCard } from "@components/ui-cards/MainCard";
 import { Button } from "@components/ui-elements/Button";
@@ -35,13 +38,18 @@ import { ListingTransition } from "@components/ui-elements/ListingTransition";
 import { ListingHeaderActions } from "@components/ui-elements/ListingHeaderActions";
 import { Tooltip } from "@components/ui-elements/Tooltip";
 import { Checkbox } from "@components/ui-elements/Checkbox";
+import { Tabs } from "@components/ui-elements/Tabs";
 import { useSyncJob } from "@hooks/api/sync/useSyncJob";
 import {
   startBatchSync,
   startAllPendingSync,
-  getUnsyncedCount,
+  getSyncCounts,
 } from "@lib/api/sync";
 import { SyncProgressBanner } from "./SyncProgressBanner";
+import {
+  ManualSyncConfirmModal,
+  ManualSyncTarget,
+} from "./ManualSyncConfirmModal";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "@lib/toast";
 
@@ -137,13 +145,22 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
   const [syncingId, setSyncingId] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [manualTarget, setManualTarget] = useState<ManualSyncTarget | null>(
+    null,
+  );
 
-  const { data: unsyncedCountData, refetch: refetchUnsyncedCount } = useQuery({
+  const { data: syncCountsData, refetch: refetchUnsyncedCount } = useQuery({
     queryKey: ["sync-unsynced-count"],
-    queryFn: getUnsyncedCount,
+    queryFn: getSyncCounts,
     refetchInterval: 60_000,
   });
-  const unsyncedCount = unsyncedCountData ?? 0;
+  const syncCounts = syncCountsData ?? {
+    total_count: 0,
+    synced_count: 0,
+    pending_count: 0,
+    unsynced_count: 0,
+  };
+  const unsyncedCount = syncCounts.unsynced_count;
 
   const refreshedJobIdRef = React.useRef<string | null>(null);
   const activeToastIdRef = React.useRef<string | null>(null);
@@ -204,17 +221,56 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
   }, []);
 
   const handleSelectAll = useCallback(() => {
-    const unsyncedUsers = users.filter((u) => !u.is_synced);
-    if (selectedIds.size === unsyncedUsers.length && unsyncedUsers.length > 0) {
+    if (selectedIds.size === users.length && users.length > 0) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(unsyncedUsers.map((u) => u.id)));
+      setSelectedIds(new Set(users.map((u) => u.id)));
     }
   }, [users, selectedIds.size]);
 
-  const unsyncedUsers = users.filter((u) => !u.is_synced);
   const isAllSelected =
-    unsyncedUsers.length > 0 && selectedIds.size === unsyncedUsers.length;
+    users.length > 0 && users.every((u) => selectedIds.has(u.id));
+
+  const selectedPendingIds = users
+    .filter((u) => selectedIds.has(u.id) && !u.is_synced)
+    .map((u) => u.id);
+  const selectedSyncedIds = users
+    .filter((u) => selectedIds.has(u.id) && Boolean(u.is_synced))
+    .map((u) => u.id);
+
+  const drawerFiltersCount = Math.max(
+    0,
+    activeFiltersCount - (filters.sync_status !== "all" ? 1 : 0),
+  );
+
+  const handleTabChange = useCallback(
+    (tabValue: string) => {
+      setSelectedIds(new Set());
+      handleSingleFilterChange("sync_status", tabValue);
+    },
+    [handleSingleFilterChange],
+  );
+
+  const handlePageChangeWithClear = useCallback(
+    (page: number) => {
+      setSelectedIds(new Set());
+      handlePageChange(page);
+    },
+    [handlePageChange],
+  );
+
+  const handlePageSizeChangeWithClear = useCallback(
+    (size: number) => {
+      setSelectedIds(new Set());
+      handlePageSizeChange(size);
+    },
+    [handlePageSizeChange],
+  );
+
+  const handleResetAllFilters = useCallback(() => {
+    setSelectedIds(new Set());
+    resetFilters();
+  }, [resetFilters]);
 
   // ── Sync handlers ───────────────────────────────────────────────────────────
 
@@ -240,22 +296,28 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
     }
   };
 
-  /** Bulk sync — selected candidates */
+  /** Bulk sync — selected pending candidates via ArcCRM API */
   const handleSyncSelected = async () => {
-    const ids = Array.from(selectedIds);
-    if (!ids.length) return;
+    if (!selectedPendingIds.length) return;
     try {
-      const result = await startBatchSync(ids);
+      const result = await startBatchSync(selectedPendingIds);
       setSelectedIds(new Set());
       if (activeToastIdRef.current) toast.dismiss(activeToastIdRef.current);
       activeToastIdRef.current = toast.info(
-        `Syncing ${ids.length} selected candidate(s)...`,
+        `Syncing ${selectedPendingIds.length} selected candidate(s)...`,
       );
-      openProgressModal(result.job_id, ids.length);
+      openProgressModal(result.job_id, selectedPendingIds.length);
     } catch {
       toast.error("Failed to start batch sync.");
     }
   };
+
+  /** Handle successful manual sync status mark */
+  const handleManualMarkSuccess = useCallback(() => {
+    setSelectedIds(new Set());
+    void refresh();
+    void refetchUnsyncedCount();
+  }, [refresh, refetchUnsyncedCount]);
 
   /** Sync all unsynced candidates */
   const handleSyncAllPending = async () => {
@@ -312,19 +374,6 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
               </Tooltip>
             )}
 
-            {/* Sync Selected */}
-            {selectedIds.size > 0 && (
-              <Button
-                variant="primary"
-                color="primary"
-                size="sm"
-                startIcon={<CheckCheck size={14} />}
-                onClick={handleSyncSelected}
-              >
-                Sync Selected ({selectedIds.size})
-              </Button>
-            )}
-
             <ListingHeaderActions
               isLoading={loading}
               isBackgroundLoading={isBackgroundLoading}
@@ -333,7 +382,7 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
               onRefresh={refresh}
               onToggleFilter={() => setIsFilterOpen(!isFilterOpen)}
               isFilterOpen={isFilterOpen}
-              activeFiltersCount={activeFiltersCount}
+              activeFiltersCount={drawerFiltersCount}
             />
           </div>
         }
@@ -345,6 +394,98 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
             isFilterOpen && "border-r border-border/50",
           )}
         >
+          {/* Category Tabs & Bulk Selection Toolbar */}
+          <div className="px-6 py-3 border-b border-border/60 bg-slate-50/40 dark:bg-slate-900/30 flex flex-wrap items-center justify-between gap-3">
+            <Tabs
+              tabs={[
+                {
+                  label: "All",
+                  value: "all",
+                  icon: <Users size={14} />,
+                  count: syncCounts.total_count,
+                },
+                {
+                  label: "Completed Sync",
+                  value: "synced",
+                  icon: <CheckCircle2 size={14} />,
+                  count: syncCounts.synced_count,
+                },
+                {
+                  label: "Pending Sync",
+                  value: "pending",
+                  icon: <Clock size={14} />,
+                  count: syncCounts.pending_count,
+                },
+              ]}
+              activeTab={filters.sync_status}
+              onChange={handleTabChange}
+              size="sm"
+              variant="pills"
+            />
+
+            {selectedIds.size > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">
+                  {selectedIds.size} selected:
+                </span>
+
+                {selectedPendingIds.length > 0 && (
+                  <>
+                    <Button
+                      variant="primary"
+                      color="primary"
+                      size="sm"
+                      startIcon={<RefreshCw size={13} />}
+                      onClick={handleSyncSelected}
+                    >
+                      Sync ({selectedPendingIds.length})
+                    </Button>
+                    <Button
+                      variant="outline"
+                      color="success"
+                      size="sm"
+                      startIcon={<CheckCheck size={13} />}
+                      onClick={() =>
+                        setManualTarget({
+                          userIds: selectedPendingIds,
+                          isSynced: true,
+                        })
+                      }
+                    >
+                      Manual Sync ({selectedPendingIds.length})
+                    </Button>
+                  </>
+                )}
+
+                {selectedSyncedIds.length > 0 && (
+                  <Button
+                    variant="outline"
+                    color="warning"
+                    size="sm"
+                    startIcon={<RotateCcw size={13} />}
+                    onClick={() =>
+                      setManualTarget({
+                        userIds: selectedSyncedIds,
+                        isSynced: false,
+                      })
+                    }
+                  >
+                    Mark Pending ({selectedSyncedIds.length})
+                  </Button>
+                )}
+
+                <Button
+                  variant="ghost"
+                  color="default"
+                  size="sm"
+                  onClick={() => setSelectedIds(new Set())}
+                >
+                  Clear
+                </Button>
+              </div>
+            )}
+          </div>
+
           {/* Inline Sync Progress Banner */}
           {isProgressOpen && (
             <SyncProgressBanner
@@ -427,7 +568,6 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
                           <TableCell className="text-center align-middle py-3">
                             <Checkbox
                               checked={isSelected}
-                              disabled={isSynced}
                               onChange={() => handleToggleSelect(row.id)}
                             />
                           </TableCell>
@@ -541,37 +681,71 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
 
                           {/* Sync Action */}
                           <TableCell className="align-middle py-3 text-center">
-                            <div className="flex items-center justify-center">
+                            <div className="flex items-center justify-center gap-2">
                               {isSynced ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  color="success"
-                                  disabled
-                                  startIcon={<CheckCircle2 size={13} />}
+                                <Tooltip
+                                  content="Manually move back to Pending Sync"
+                                  side="top"
                                 >
-                                  Synced
-                                </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    color="warning"
+                                    startIcon={<RotateCcw size={12} />}
+                                    onClick={() =>
+                                      setManualTarget({
+                                        userIds: [row.id],
+                                        isSynced: false,
+                                        candidateName: row.username,
+                                      })
+                                    }
+                                  >
+                                    Mark Pending
+                                  </Button>
+                                </Tooltip>
                               ) : (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  color="primary"
-                                  startIcon={
-                                    <RefreshCw
-                                      size={12}
-                                      className={
-                                        syncingId === row.id
-                                          ? "animate-spin"
-                                          : ""
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    color="primary"
+                                    startIcon={
+                                      <RefreshCw
+                                        size={12}
+                                        className={
+                                          syncingId === row.id
+                                            ? "animate-spin"
+                                            : ""
+                                        }
+                                      />
+                                    }
+                                    onClick={() => handleSyncSingle(row)}
+                                    disabled={syncingId === row.id}
+                                  >
+                                    Sync
+                                  </Button>
+                                  <Tooltip
+                                    content="Mark as Synced manually without calling ArcCRM API"
+                                    side="top"
+                                  >
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      color="success"
+                                      startIcon={<CheckCheck size={12} />}
+                                      onClick={() =>
+                                        setManualTarget({
+                                          userIds: [row.id],
+                                          isSynced: true,
+                                          candidateName: row.username,
+                                        })
                                       }
-                                    />
-                                  }
-                                  onClick={() => handleSyncSingle(row)}
-                                  disabled={syncingId === row.id}
-                                >
-                                  Sync
-                                </Button>
+                                      disabled={syncingId === row.id}
+                                    >
+                                      Manual Sync
+                                    </Button>
+                                  </Tooltip>
+                                </>
                               )}
                             </div>
                           </TableCell>
@@ -589,8 +763,8 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
                   totalPages={totalPages}
                   totalItems={totalItems}
                   pageSize={pageSize}
-                  onPageChange={handlePageChange}
-                  onPageSizeChange={handlePageSizeChange}
+                  onPageChange={handlePageChangeWithClear}
+                  onPageSizeChange={handlePageSizeChangeWithClear}
                 />
               </div>
             )}
@@ -603,7 +777,7 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
           registryKey="sync-arccrm-filters"
           filters={filters}
           onFilterChange={handleSingleFilterChange}
-          onReset={resetFilters}
+          onReset={handleResetAllFilters}
           isLoading={loading}
           dynamicOptions={{
             department_id: [
@@ -620,14 +794,15 @@ export function SyncUserListing({ initialData }: SyncUserListingProps) {
                 label: lvl.name,
               })),
             ],
-            sync_status: [
-              { id: "all", label: "All Candidates" },
-              { id: "synced", label: "✅ Verified (Synced)" },
-              { id: "pending", label: "🟠 Pending Sync" },
-            ],
           }}
         />
       </MainCard>
+
+      <ManualSyncConfirmModal
+        target={manualTarget}
+        onClose={() => setManualTarget(null)}
+        onSuccess={handleManualMarkSuccess}
+      />
     </>
   );
 }

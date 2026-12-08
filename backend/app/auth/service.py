@@ -523,8 +523,12 @@ def get_users_by_role(
                     User.mobile.ilike(pattern),
                 )
             )
-        if is_synced is not None:
-            results_query = results_query.filter(UserDetail.is_synced == is_synced)
+        if is_synced is True:
+            results_query = results_query.filter(UserDetail.is_synced.is_(True))
+        elif is_synced is False:
+            results_query = results_query.filter(
+                or_(UserDetail.is_synced.is_(False), UserDetail.id.is_(None))
+            )
 
         # 3. DATE FILTERS (Strictly New Registrations or Re-interviews)
         if range_from:

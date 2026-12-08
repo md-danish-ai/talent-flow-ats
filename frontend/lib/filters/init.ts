@@ -454,3 +454,33 @@ filterRegistry.register("no-subject-question-filters", [
     ],
   },
 ]);
+
+// 13. ArcCRM Sync Listing
+filterRegistry.register("sync-arccrm-filters", [
+  {
+    id: "date",
+    label: "Select Date Range",
+    type: "date-range",
+  },
+  {
+    id: "search",
+    label: "Quick Search",
+    type: "search",
+    placeholder: "Name, Mobile or Email...",
+  },
+  {
+    id: "department_id",
+    label: "Department",
+    type: "select",
+    placeholder: "All Departments",
+    options: [{ id: "all", label: "All Departments" }],
+  },
+  {
+    id: "test_level_id",
+    label: "Exam Level",
+    type: "select",
+    placeholder: "All Levels",
+    options: [{ id: "all", label: "All Levels" }],
+    props: { placement: "top" },
+  },
+]);

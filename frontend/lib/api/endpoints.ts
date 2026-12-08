@@ -153,6 +153,7 @@ export const ENDPOINTS = {
   SYNC: {
     START_BATCH: "/api/v1/sync/start-batch",
     START_ALL_PENDING: "/api/v1/sync/start-all-pending",
+    MANUAL_STATUS: "/api/v1/sync/manual-status",
     JOB_STATUS: (jobId: string) => `/api/v1/sync/job-status/${jobId}`,
     ACTIVE_JOB: "/api/v1/sync/active-job",
     UNSYNCED_COUNT: "/api/v1/sync/unsynced-count",
